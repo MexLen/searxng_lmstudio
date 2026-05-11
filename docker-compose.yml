@@ -1,0 +1,90 @@
+# ============================================================
+# LM Studio + SearXNG + Open WebUI 一键部署配置
+# 适用于 macOS，国内网络优化版
+# ============================================================
+#
+# 使用方式：
+#   1. 确保 LM Studio 已启动，API 地址为 http://localhost:1234/v1
+#   2. 在当前目录执行：docker compose up -d
+#   3. 访问 http://localhost:3000 打开 Open WebUI
+#   4. 访问 http://localhost:8080 打开 SearXNG
+#
+# ============================================================
+
+version: '3.8'
+
+services:
+  # ==================== SearXNG Redis 缓存 ====================
+  redis:
+    image: valkey/valkey:8-alpine
+    container_name: searxng-redis
+    restart: unless-stopped
+    command: valkey-server --save 30 1 --loglevel warning
+    networks:
+      - searxng-network
+    volumes:
+      - ./redis-data:/data
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  # ==================== SearXNG 搜索引擎 ====================
+  searxng:
+    image: searxng/searxng:latest
+    container_name: searxng
+    restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - searxng-network
+    ports:
+      - "8080:8080"
+    volumes:
+      # 将 settings.yml 挂载为只读配置
+      - ./settings.yml:/etc/searxng/settings.yml:ro
+    environment:
+      - SEARXNG_BASE_URL=http://localhost:8080/
+      - SEARXNG_REDIS_URL=redis://redis:6379/0
+
+  # ==================== Open WebUI 前端 ====================
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:main
+    container_name: open-webui
+    restart: unless-stopped
+    networks:
+      - searxng-network
+    ports:
+      - "3000:8080"
+    volumes:
+      - ./open-webui-data:/app/backend/data
+    environment:
+      # ---- 连接本机 LM Studio ----
+      - OPENAI_API_BASE_URL=http://host.docker.internal:1234/v1
+      - OPENAI_API_KEY=lm-studio
+      # ---- SearXNG 搜索集成 ----
+      - ENABLE_SEARCH_QUERY_GENERATION=true
+      - RAG_WEB_SEARCH_ENGINE=searxng
+      - SEARXNG_QUERY_URL=http://searxng:8080/search?q=<query>&format=json&language=zh-CN
+      # ---- 隐私与性能 ----
+      - SCARF_NO_ANALYTICS=true
+      - DO_NOT_TRACK=true
+      - ANONYMIZED_TELEMETRY=false
+      - ENABLE_OLLAMA_API=false
+      # ---- 模型配置 ----
+      - RAG_EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2
+      - RAG_RERANKING_MODEL=
+      - WHISPER_MODEL=base
+      - SENTENCE_TRANSFORMERS_HOME=/app/backend/data/cache/embedding/models
+      - TIKTOKEN_CACHE_DIR=/app/backend/data/cache/tiktoken
+      - HF_HOME=/app/backend/data/cache/embedding/models
+    extra_hosts:
+      # macOS 上让容器访问宿主机 LM Studio
+      - "host.docker.internal:host-gateway"
+
+# ==================== 网络配置 ====================
+networks:
+  searxng-network:
+    driver: bridge

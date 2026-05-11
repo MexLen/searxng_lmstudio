@@ -1,0 +1,56 @@
+# SearXNG Docker 配置 - 国内搜索引擎优化版
+# 此配置针对中国大陆网络环境优化，关闭了速率限制避免 429 错误
+
+use_default_settings:
+  engines:
+    keep_only:
+      - baidu
+      - bing
+
+server:
+  secret_key: "mix-docker-searxng-2026-05-09-custom-key"
+  bind_address: "0.0.0.0"
+  port: 8080
+  base_url: http://localhost:8080/
+  # 以下为反 429 关键配置 ↓
+  limiter: false          # 关闭请求速率限制，避免 429 Too Many Requests
+  image_proxy: false      # 关闭图片代理
+  public_instance: false  # 非公开实例
+  method: "GET"           # 使用 GET 方法
+
+# 关闭机器人检测，避免误拦截
+bot_detection:
+  enabled: false
+
+search:
+  safe_search: 0
+  autocomplete: "baidu"    # 使用百度自动补全
+  default_lang: "zh-CN"    # 默认中文
+  formats:
+    - html
+    - json
+
+ui:
+  static_use_hash: true
+  default_locale: "zh-Hans-CN"
+
+valkey:
+  url: "redis://redis:6379/0"
+
+# 搜索引擎配置 - 仅启用百度与必应
+engines:
+  - name: baidu
+    engine: baidu
+    categories: [web, general]
+    disabled: false
+    timeout: 5.0         # 单引擎超时 5 秒
+
+  - name: bing
+    engine: bing
+    categories: [web, general]
+    disabled: false
+    timeout: 5.0
+
+# 全局出站请求超时，避免长时间等待
+outgoing:
+  request_timeout: 6.0
